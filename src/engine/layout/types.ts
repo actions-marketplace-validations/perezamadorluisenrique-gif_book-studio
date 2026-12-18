@@ -35,6 +35,10 @@ export interface ImageDraw {
   h: number;
   path: string;
   alt: string;
+  /** Set when `path` is a PDF: the page (from 0) it draws. */
+  pdfPage?: number;
+  /** Draw the picture turned a quarter clockwise; w and h are the turned box. */
+  turned?: boolean;
   /** Show only this part of the image (same coordinates as x, y, w, h). */
   clip?: { x: number; y: number; w: number; h: number };
 }

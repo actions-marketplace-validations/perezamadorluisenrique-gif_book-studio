@@ -10,6 +10,7 @@ import { parseCoverDesign } from "./cover/design";
 import { smartenText } from "./typography";
 import { stripPartPrefix } from "./i18n";
 import { renderDiagrams, warnUndrawnDiagrams, type DiagramRenderer } from "./diagrams";
+import { readPdfPages } from "./pdf-pages";
 import { DEFAULT_TRIM, trimById } from "./trims";
 
 export interface VaultSource {
@@ -85,6 +86,8 @@ export interface LoadOptions {
   boxSets?: boolean;
   /** Draws ```mermaid blocks; without one they print as code. */
   diagrams?: DiagramRenderer;
+  /** Print the pages of embedded PDFs in the book (Pro). */
+  pdfPages?: boolean;
 }
 
 /** The copyright line printed when the book gives none, in the book's language (Spanish or English). */
@@ -181,6 +184,7 @@ export async function loadBook(source: VaultSource, manifestPath: string, overri
 
   let blockCounter = 0;
   const embeds = new Set<string>();
+  const pdfs = new Map<string, Uint8Array>();
   const ctxFor = (file: string): ParseContext => ({
     file,
     lang: language,
@@ -192,6 +196,15 @@ export async function loadBook(source: VaultSource, manifestPath: string, overri
       return source.read(p);
     },
     warnings,
+    pdfInsert: opts.pdfPages
+      ? async (path) => {
+          const bytes = await source.readBinary(path);
+          const pages = await readPdfPages(bytes);
+          if (!pages?.length) return null;
+          pdfs.set(path, bytes);
+          return { path, pages };
+        }
+      : undefined,
   });
 
   const chapters: Chapter[] = [];
@@ -230,7 +243,10 @@ export async function loadBook(source: VaultSource, manifestPath: string, overri
         warnings.push({ message: `Chapter note not found: ${entry.target}`, src: { file: from, line: entry.line } });
         continue;
       }
-      const text = await source.read(path);
+      // A PDF listed as a chapter has no text to read: it becomes a chapter that holds the boxed file name.
+      const isPdf = /\.pdf$/i.test(path);
+      const pdfName = (path.split("/").pop() ?? path).replace(/\.pdf$/i, "");
+      const text = isPdf ? `---\ntitle: ${JSON.stringify(pdfName)}\n---\n![[${path.split("/").pop()}]]\n` : await source.read(path);
       const sub = splitFrontmatter(text).frontmatter;
       if (isManifestFrontmatter(sub)) {
         if (inVolume || !opts.boxSets) {
@@ -335,7 +351,7 @@ export async function loadBook(source: VaultSource, manifestPath: string, overri
     }
   }
 
-  return { meta: { ...meta, ...stripUndefined(opts.meta ?? {}) }, chapters, images, settings, manifestPath, embeds, warnings };
+  return { meta: { ...meta, ...stripUndefined(opts.meta ?? {}) }, chapters, images, ...(pdfs.size ? { pdfs } : {}), settings, manifestPath, embeds, warnings };
 }
 
 async function attachNotes(chapter: Chapter, defs: Map<string, NoteDef>, ctx: ParseContext): Promise<void> {

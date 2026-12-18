@@ -3,7 +3,7 @@
 
 import { chapterLabel } from "../i18n";
 import { formatPages, type IndexEntry } from "../index-terms";
-import type { Block, Chapter, ImageAsset, Inline, Note, SourceRef } from "../model";
+import type { Block, Chapter, ImageAsset, Inline, Note, PdfInsert, SourceRef } from "../model";
 import { ornamentHeight, scaleOps, type VectorOrnament } from "../ornaments";
 import { isVector, type Theme, type TextStyle } from "../themes";
 import type { Align, ParagraphSetter, SetOptions, SetParagraph } from "./inline";
@@ -374,6 +374,11 @@ export class FlowBuilder {
           state.noIndent = true;
           break;
         case "blockquote": {
+          if (b.pdf) {
+            items.push(...this.pdfPages(b.pdf, b.id, b.src, frame));
+            state.noIndent = true;
+            break;
+          }
           const indent = theme.blockquote.indent * this.env.bodySize;
           items.push({ type: "space", height: L * 0.5 });
           const inner: Frame = { left: frame.left + indent, width: frame.width - 2 * indent, base: theme.blockquote.italic ? { ...frame.base, italic: !frame.base.italic } : frame.base, nested: true };
@@ -464,6 +469,20 @@ export class FlowBuilder {
     return items;
   }
 
+  /** A PDF's pages, one to a page of the book, each scaled to fit the text block (Pro). */
+  private pdfPages(pdf: PdfInsert, id: string, src: SourceRef | undefined, frame: Frame): VItem[] {
+    const H = this.env.capacity;
+    const items: VItem[] = [{ type: "newpage" }];
+    pdf.pages.forEach((p, k) => {
+      const scale = Math.min(frame.width / p.width, H / p.height);
+      const w = p.width * scale;
+      const h = p.height * scale;
+      const draw: Draw = { kind: "image", x: frame.left + (frame.width - w) / 2, y: (H - h) / 2, w, h, path: pdf.path, alt: "", pdfPage: k };
+      items.push({ type: "box", height: H, draws: [draw], breakAfter: 0, start: { blockId: id, offset: k }, src }, { type: "newpage" });
+    });
+    return items;
+  }
+
   private image(b: Extract<Block, { kind: "image" }>, frame: Frame): VItem[] {
     const L = this.L;
     const asset = b.image.path ? this.env.images.get(b.image.path) : undefined;
@@ -471,14 +490,18 @@ export class FlowBuilder {
     if (!asset) return [];
     // Fill the measure unless that would push resolution below 150 ppi; a drawn diagram keeps its own size.
     // A width set in Obsidian (`![[img.png|300]]`) keeps its share of Obsidian's 700-pixel reading line.
-    let w = b.image.width ? Math.min(frame.width, (b.image.width / OBSIDIAN_LINE_PX) * frame.width) : Math.min(frame.width, (asset.width / (asset.ppi ?? 150)) * 72);
-    let h = (w * asset.height) / asset.width;
-    const maxH = this.env.capacity * 0.75;
+    // A landscape diagram is turned a quarter: its height becomes the width it takes on the page.
+    const turned = !!b.image.landscape && !asset.orientation;
+    const across = turned ? asset.height : asset.width;
+    const along = turned ? asset.width : asset.height;
+    let w = b.image.width ? Math.min(frame.width, (b.image.width / OBSIDIAN_LINE_PX) * frame.width) : Math.min(frame.width, (across / (asset.ppi ?? 150)) * 72);
+    let h = (w * along) / across;
+    const maxH = this.env.capacity * (turned ? 0.9 : 0.75);
     if (h > maxH) {
       w *= maxH / h;
       h = maxH;
     }
-    const ppi = asset.width / (w / 72);
+    const ppi = across / (w / 72);
     if (ppi < 300) {
       this.env.warn({ severity: "warning", message: `${b.image.target} prints at ${Math.round(ppi)} ppi; KDP recommends at least 300.`, src: b.src });
     }
@@ -495,7 +518,7 @@ export class FlowBuilder {
     draws.forEach((d, i) => {
       if (d.kind === "text") draws[i] = { ...d, y: d.y + top + h + this.baseline + L * 0.3 };
     });
-    draws.unshift({ kind: "image", x: frame.left + (frame.width - w) / 2, y: top, w, h, path: asset.path, alt: b.image.alt });
+    draws.unshift({ kind: "image", x: frame.left + (frame.width - w) / 2, y: top, w, h, path: asset.path, alt: b.image.alt, ...(turned ? { turned } : {}) });
     return [{ type: "box", height: total, draws, breakAfter: 0, start: { blockId: b.id, offset: 0 }, src: b.src }];
   }
 
