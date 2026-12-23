@@ -27,6 +27,10 @@ on:
   schedule:
     - cron: "17 6 * * *" # picks up changes merged in book-studio
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Build this branch or tag instead of the latest release"
+        required: false
 permissions:
   contents: read
   pages: write
@@ -38,10 +42,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # The latest published release, not main, so the free app and the Pro pack stay on the same version.
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE: ${{ inputs.ref }}
+        run: echo "ref=${OVERRIDE:-$(gh api repos/perezamadorluisenrique-gif/book-studio/releases/latest --jq .tag_name)}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: perezamadorluisenrique-gif/book-studio
-          ref: main
+          ref: ${{ steps.release.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -63,8 +73,10 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-The daily run means the new address can be a day behind: after merging in `book-studio`, run `books-web`
-by hand (always before anyone moves books, so it can read copies made by the old one). GitHub stops
+It builds the latest release, so a change merged in `book-studio` reaches the new address only once a version is
+released (the daily run then picks it up; or run it by hand, always before anyone moves books, so it can read
+copies made by the old one). Release 0.7.1 is older than the licence file, the help pages and the other changes for
+writers: before the first switch-on, publish a newer version or run it once with `ref: main`. GitHub stops
 scheduled runs after 60 days without commits in `books-web`.
 
 Deleting the variables does not bring back books written at the new address: download them there and import
@@ -73,4 +85,5 @@ them at the old one.
 Every `*.github.io` page of this account shares the old origin, so any of them can already read the books
 there and could send books to the new address. Importing only ever adds; it never overwrites.
 
-The web app is the free edition and makes no licence calls, so the shop's allowed origins need no change.
+The published web app asks no shop about licences: the window that opens Book Studio Pro with a key is off until
+that sale opens. When it does, the shop must allow this address and both builds need a variable: `docs/PRO-WEB.md`.
