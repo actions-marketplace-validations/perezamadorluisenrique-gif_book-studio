@@ -18,6 +18,7 @@ import { EbookPanel } from "./ebook-preview";
 import { KdpPanel } from "./kdp-panel";
 import { mountMarketingPanel, type MarketingPanel } from "./marketing-panel";
 import { StylePanel } from "./style-panel";
+import { bilingualField } from "./bilingual-field";
 import { openStyleWall, styleWallButton, type StyleWallContext } from "./style-wall";
 import { t, tn } from "./ui-i18n";
 import { buildBook, ebookBlockers, exportCover, exportEdition, exportEpub, exportPdf, exportReport, pdfBlockers, planEditions, spineWidth, type Built, type EpubChoices } from "./pipeline";
@@ -603,9 +604,11 @@ export class Studio {
       h("label", { cls: "bs-field" }, h("span", { text: t("set.binding") }), binding),
       h("label", { cls: "bs-field" }, h("span", { text: t("set.trim") }), trim),
       h("label", { cls: "bs-field" }, h("span", { text: t("set.paper") }), paper),
-      h("label", { cls: "bs-field" }, h("span", { text: t("set.chapterStart") }), start),
+      // A bilingual chapter always opens on a left-hand page, facing its translation.
+      !book.translation && h("label", { cls: "bs-field" }, h("span", { text: t("set.chapterStart") }), start),
       h("label", { cls: "bs-check" }, bleed, t("set.bleed")),
       h("label", { cls: "bs-check", attr: { title: t("set.easyReadTitle") } }, easy, t("set.easyRead")),
+      !FREE_EDITION && bilingualField({ kind: this.host.kind, built: this.built!, books: this.books, pick: (translation) => this.setOverride({ translation }) }),
     );
     if (Object.keys(this.overrides()).length) {
       append(
